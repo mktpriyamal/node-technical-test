@@ -1,0 +1,276 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { CustomerService } from '../../../src/services/customerService';
+import { CustomerRepository } from '../../../src/repositories/customerRepository';
+import { ValidationError, NotFoundError, ConflictError } from '../../../src/types/errors';
+import { CustomerAccount } from '../../../src/types/customer';
+import { CreateCustomerDto, UpdateCustomerDto } from '../../../src/services/validation';
+
+// Mock CustomerRepository
+vi.mock('../../../src/repositories/customerRepository');
+
+describe('CustomerService', () => {
+  let service: CustomerService;
+  let mockRepository: CustomerRepository;
+
+  beforeEach(() => {
+    mockRepository = {
+      create: vi.fn(),
+      findAll: vi.fn(),
+      findById: vi.fn(),
+      findByEmail: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+    } as any;
+    service = new CustomerService(mockRepository);
+    vi.clearAllMocks();
+  });
+
+  describe('createCustomer', () => {
+    it('should create customer with valid data', async () => {
+      const createData: CreateCustomerDto = {
+        firstName: 'John',
+        lastName: 'Doe',
+        email: 'john.doe@example.com',
+        phoneNumber: '555-1234',
+      };
+
+      const mockCustomer: CustomerAccount = {
+        id: '123',
+        ...createData,
+        address: null,
+        city: null,
+        state: null,
+        country: null,
+        dateCreated: new Date('2024-01-01'),
+      };
+
+      vi.mocked(mockRepository.findByEmail).mockResolvedValue(null);
+      vi.mocked(mockRepository.create).mockResolvedValue(mockCustomer);
+
+      const result = await service.createCustomer(createData);
+
+      expect(result).toEqual(mockCustomer);
+      expect(mockRepository.findByEmail).toHaveBeenCalledWith(createData.email);
+      expect(mockRepository.create).toHaveBeenCalledWith(createData);
+    });
+
+    it('should throw ConflictError when email already exists', async () => {
+      const createData: CreateCustomerDto = {
+        firstName: 'John',
+        lastName: 'Doe',
+        email: 'john.doe@example.com',
+      };
+
+      const existingCustomer: CustomerAccount = {
+        id: '456',
+        firstName: 'Jane',
+        lastName: 'Smith',
+        email: 'john.doe@example.com',
+        phoneNumber: null,
+        address: null,
+        city: null,
+        state: null,
+        country: null,
+        dateCreated: new Date('2024-01-01'),
+      };
+
+      vi.mocked(mockRepository.findByEmail).mockResolvedValue(existingCustomer);
+
+      await expect(service.createCustomer(createData)).rejects.toThrow(ConflictError);
+      await expect(service.createCustomer(createData)).rejects.toThrow('Email address already exists');
+      expect(mockRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('should throw ValidationError when required fields are missing', async () => {
+      const invalidData = {
+        firstName: '',
+        lastName: 'Doe',
+        email: 'john@example.com',
+      } as CreateCustomerDto;
+
+      await expect(service.createCustomer(invalidData)).rejects.toThrow(ValidationError);
+      expect(mockRepository.findByEmail).not.toHaveBeenCalled();
+      expect(mockRepository.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getAllCustomers', () => {
+    it('should return data from repository', async () => {
+      const mockCustomers: CustomerAccount[] = [
+        {
+          id: '1',
+          firstName: 'John',
+          lastName: 'Doe',
+          email: 'john@example.com',
+          phoneNumber: null,
+          address: null,
+          city: null,
+          state: null,
+          country: null,
+          dateCreated: new Date('2024-01-01'),
+        },
+        {
+          id: '2',
+          firstName: 'Jane',
+          lastName: 'Smith',
+          email: 'jane@example.com',
+          phoneNumber: null,
+          address: null,
+          city: null,
+          state: null,
+          country: null,
+          dateCreated: new Date('2024-01-02'),
+        },
+      ];
+
+      vi.mocked(mockRepository.findAll).mockResolvedValue(mockCustomers);
+
+      const result = await service.getAllCustomers();
+
+      expect(result).toEqual(mockCustomers);
+      expect(mockRepository.findAll).toHaveBeenCalled();
+    });
+  });
+
+  describe('getCustomerById', () => {
+    it('should return customer when ID exists', async () => {
+      const mockCustomer: CustomerAccount = {
+        id: '123',
+        firstName: 'John',
+        lastName: 'Doe',
+        email: 'john@example.com',
+        phoneNumber: null,
+        address: null,
+        city: null,
+        state: null,
+        country: null,
+        dateCreated: new Date('2024-01-01'),
+      };
+
+      vi.mocked(mockRepository.findById).mockResolvedValue(mockCustomer);
+
+      const result = await service.getCustomerById('123');
+
+      expect(result).toEqual(mockCustomer);
+      expect(mockRepository.findById).toHaveBeenCalledWith('123');
+    });
+
+    it('should throw NotFoundError when ID does not exist', async () => {
+      vi.mocked(mockRepository.findById).mockResolvedValue(null);
+
+      await expect(service.getCustomerById('nonexistent')).rejects.toThrow(NotFoundError);
+      await expect(service.getCustomerById('nonexistent')).rejects.toThrow('Customer with id nonexistent not found');
+    });
+  });
+
+  describe('updateCustomer', () => {
+    it('should update customer with valid data', async () => {
+      const updateData: UpdateCustomerDto = {
+        firstName: 'Jane',
+        email: 'jane@example.com',
+      };
+
+      const existingCustomer: CustomerAccount = {
+        id: '123',
+        firstName: 'John',
+        lastName: 'Doe',
+        email: 'john@example.com',
+        phoneNumber: null,
+        address: null,
+        city: null,
+        state: null,
+        country: null,
+        dateCreated: new Date('2024-01-01'),
+      };
+
+      const updatedCustomer: CustomerAccount = {
+        ...existingCustomer,
+        firstName: 'Jane',
+        email: 'jane@example.com',
+      };
+
+      vi.mocked(mockRepository.findById).mockResolvedValue(existingCustomer);
+      vi.mocked(mockRepository.findByEmail).mockResolvedValue(null);
+      vi.mocked(mockRepository.update).mockResolvedValue(updatedCustomer);
+
+      const result = await service.updateCustomer('123', updateData);
+
+      expect(result).toEqual(updatedCustomer);
+      expect(mockRepository.findById).toHaveBeenCalledWith('123');
+      expect(mockRepository.findByEmail).toHaveBeenCalledWith('jane@example.com');
+      expect(mockRepository.update).toHaveBeenCalledWith('123', updateData);
+    });
+
+    it('should throw ConflictError when email already exists for another customer', async () => {
+      const updateData: UpdateCustomerDto = {
+        email: 'existing@example.com',
+      };
+
+      const existingCustomer: CustomerAccount = {
+        id: '123',
+        firstName: 'John',
+        lastName: 'Doe',
+        email: 'john@example.com',
+        phoneNumber: null,
+        address: null,
+        city: null,
+        state: null,
+        country: null,
+        dateCreated: new Date('2024-01-01'),
+      };
+
+      const anotherCustomer: CustomerAccount = {
+        id: '456',
+        firstName: 'Jane',
+        lastName: 'Smith',
+        email: 'existing@example.com',
+        phoneNumber: null,
+        address: null,
+        city: null,
+        state: null,
+        country: null,
+        dateCreated: new Date('2024-01-02'),
+      };
+
+      vi.mocked(mockRepository.findById).mockResolvedValue(existingCustomer);
+      vi.mocked(mockRepository.findByEmail).mockResolvedValue(anotherCustomer);
+
+      await expect(service.updateCustomer('123', updateData)).rejects.toThrow(ConflictError);
+      await expect(service.updateCustomer('123', updateData)).rejects.toThrow('Email address already exists');
+      expect(mockRepository.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deleteCustomer', () => {
+    it('should delete customer when ID exists', async () => {
+      const existingCustomer: CustomerAccount = {
+        id: '123',
+        firstName: 'John',
+        lastName: 'Doe',
+        email: 'john@example.com',
+        phoneNumber: null,
+        address: null,
+        city: null,
+        state: null,
+        country: null,
+        dateCreated: new Date('2024-01-01'),
+      };
+
+      vi.mocked(mockRepository.findById).mockResolvedValue(existingCustomer);
+      vi.mocked(mockRepository.delete).mockResolvedValue(undefined);
+
+      await service.deleteCustomer('123');
+
+      expect(mockRepository.findById).toHaveBeenCalledWith('123');
+      expect(mockRepository.delete).toHaveBeenCalledWith('123');
+    });
+
+    it('should throw NotFoundError when ID does not exist', async () => {
+      vi.mocked(mockRepository.findById).mockResolvedValue(null);
+
+      await expect(service.deleteCustomer('nonexistent')).rejects.toThrow(NotFoundError);
+      await expect(service.deleteCustomer('nonexistent')).rejects.toThrow('Customer with id nonexistent not found');
+      expect(mockRepository.delete).not.toHaveBeenCalled();
+    });
+  });
+});

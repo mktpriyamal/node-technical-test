@@ -1,0 +1,200 @@
+# Implementation Plan
+
+- [x] 1. Initialize project structure and dependencies
+  - Create monorepo structure with backend and frontend directories
+  - Initialize Node.js/TypeScript project in backend directory with Express
+  - Initialize React/TypeScript project in frontend directory with Vite
+  - Install and configure Prisma ORM in backend
+  - Install Zod for validation in both backend and frontend
+  - Install TailwindCSS in frontend
+  - Set up ESLint and TypeScript configurations for both projects
+  - _Requirements: 7.1, 7.2, 7.3, 8.1_
+
+- [x] 2. Set up database schema and migrations
+  - Create Prisma schema file with CustomerAccount model including all fields (id, firstName, lastName, email, phoneNumber, address, city, state, country, dateCreated)
+  - Configure PostgreSQL connection in Prisma schema
+  - Add unique constraint on email field
+  - Add index on email field for performance
+  - Create initial migration for CustomerAccount table
+  - Generate Prisma Client
+  - _Requirements: 8.2, 8.3, 8.4_
+
+- [x] 3. Implement backend repository layer
+  - [x] 3.1 Create CustomerRepository class with Prisma client injection
+    - Implement create() method to insert new customer records
+    - Implement findAll() method to retrieve all customers
+    - Implement findById() method to retrieve customer by ID
+    - Implement findByEmail() method to check email uniqueness
+    - Implement update() method to modify existing customer
+    - Implement delete() method to remove customer
+    - Handle Prisma errors and map to domain errors
+    - _Requirements: 7.1, 8.4_
+  - [x] 3.2 Write unit tests for repository methods
+    - Test create operation with valid data
+    - Test findAll returns all records
+    - Test findById with existing and non-existing IDs
+    - Test findByEmail with existing and non-existing emails
+    - Test update operation
+    - Test delete operation
+    - _Requirements: 9.2_
+
+- [x] 4. Implement backend service layer
+  - [x] 4.1 Create validation schemas with Zod
+    - Define createCustomerSchema with required fields (firstName, lastName, email) and optional fields
+    - Define updateCustomerSchema with all optional fields
+    - Add email format validation
+    - Add minimum length validation for required fields
+    - _Requirements: 6.2, 6.4_
+  - [x] 4.2 Create CustomerService class with repository dependency
+    - Implement createCustomer() with validation and email uniqueness check
+    - Implement getAllCustomers() to retrieve all customers
+    - Implement getCustomerById() with not found handling
+    - Implement updateCustomer() with validation and email uniqueness check (excluding current customer)
+    - Implement deleteCustomer() with existence check
+    - Throw appropriate errors (ValidationError, NotFoundError, ConflictError)
+    - _Requirements: 1.2, 1.3, 1.4, 4.2, 4.3, 5.2, 5.3, 6.2, 6.4_
+  - [x] 4.3 Write unit tests for service layer
+    - Test createCustomer with valid data
+    - Test createCustomer with duplicate email throws ConflictError
+    - Test createCustomer with missing required fields throws ValidationError
+    - Test getAllCustomers returns data from repository
+    - Test getCustomerById with existing ID
+    - Test getCustomerById with non-existing ID throws NotFoundError
+    - Test updateCustomer with valid data
+    - Test updateCustomer with duplicate email throws ConflictError
+    - Test deleteCustomer with existing ID
+    - Test deleteCustomer with non-existing ID throws NotFoundError
+    - _Requirements: 9.1_
+
+- [x] 5. Implement backend API layer
+  - [x] 5.1 Create custom error classes and global error middleware
+    - Define ValidationError, NotFoundError, ConflictError, DatabaseError classes
+    - Implement Express error middleware to map errors to HTTP status codes
+    - Format error responses with consistent structure
+    - _Requirements: 6.4_
+  - [x] 5.2 Create CustomerController with service dependency
+    - Implement POST /api/customers endpoint to create customer
+    - Implement GET /api/customers endpoint to retrieve all customers
+    - Implement GET /api/customers/:id endpoint to retrieve specific customer
+    - Implement PUT /api/customers/:id endpoint to update customer
+    - Implement DELETE /api/customers/:id endpoint to delete customer
+    - Parse request bodies and parameters
+    - Return appropriate HTTP status codes (200, 201, 204, 400, 404, 409, 500)
+    - Format success responses with consistent structure
+    - _Requirements: 1.1, 2.1, 3.1, 4.1, 5.1, 10.1, 10.2, 10.3, 10.4, 10.5_
+  - [x] 5.3 Set up Express application with middleware
+    - Configure CORS with environment variable for allowed origins
+    - Add body parser middleware for JSON
+    - Register customer routes
+    - Register global error handler
+    - _Requirements: 8.5_
+  - [x] 5.4 Write unit tests for API controllers
+    - Test POST /api/customers returns 201 with valid data
+    - Test POST /api/customers returns 400 with invalid data
+    - Test POST /api/customers returns 409 with duplicate email
+    - Test GET /api/customers returns 200 with customer array
+    - Test GET /api/customers/:id returns 200 with customer
+    - Test GET /api/customers/:id returns 404 for non-existing ID
+    - Test PUT /api/customers/:id returns 200 with updated customer
+    - Test PUT /api/customers/:id returns 404 for non-existing ID
+    - Test DELETE /api/customers/:id returns 204 on success
+    - Test DELETE /api/customers/:id returns 404 for non-existing ID
+    - _Requirements: 9.3_
+
+- [x] 6. Implement environment configuration
+  - Create .env.example file with DATABASE_URL, PORT, NODE_ENV, CORS_ORIGIN
+  - Create configuration loader that validates required environment variables
+  - Initialize database connection pool with configuration
+  - Add startup validation for environment variables
+  - _Requirements: 8.5_
+
+- [x] 7. Implement frontend API client
+  - Create customerApi service with Axios
+  - Implement createCustomer() API call
+  - Implement getAllCustomers() API call
+  - Implement getCustomerById() API call
+  - Implement updateCustomer() API call
+  - Implement deleteCustomer() API call
+  - Configure base URL from environment variable
+  - Add error response handling and transformation
+  - _Requirements: 1.1, 2.1, 3.1, 4.1, 5.1_
+
+- [x] 8. Implement frontend UI components
+  - [x] 8.1 Create base UI components
+    - Implement Button component with variants (primary, secondary, danger)
+    - Implement Modal component with backdrop and close functionality
+    - Implement Input component with label, error message display, and validation state
+    - Implement LoadingSpinner component
+    - Implement ErrorMessage component
+    - _Requirements: 2.3, 6.5_
+  - [x] 8.2 Create Layout component
+    - Implement Layout with header and content area
+    - Add application title and branding
+    - _Requirements: 2.4_
+  - [x] 8.3 Create customer-specific components
+    - Implement CustomerTableRow with customer data display and action buttons (Edit, Delete)
+    - Implement CustomerTable that renders array of CustomerTableRow components
+    - Implement DeleteConfirmModal with confirmation message and cancel/confirm buttons
+    - _Requirements: 2.4, 5.1_
+  - [x] 8.4 Create CustomerForm component
+    - Add input fields for all customer properties (firstName, lastName, email, phoneNumber, address, city, state, country)
+    - Implement Zod validation schema matching backend
+    - Add real-time field validation with error display
+    - Implement form submission with loading state
+    - Display API error messages
+    - Accept mode prop (create/edit) and initialData prop
+    - _Requirements: 1.1, 4.1, 6.1, 6.3, 6.5_
+  - [x] 8.5 Create SaveCustomerModal component
+    - Wrap CustomerForm in Modal component
+    - Accept mode (create/edit), customer data, and callbacks
+    - Handle form submission and close modal on success
+    - _Requirements: 1.1, 4.1_
+
+- [x] 9. Implement CustomerListPage
+  - Set up state management for customers array, loading, and error states
+  - Implement useEffect to fetch all customers on component mount
+  - Display LoadingSpinner while fetching data
+  - Display ErrorMessage if fetch fails
+  - Render CustomerTable with fetched customers
+  - Add "Add New Customer" button that opens SaveCustomerModal in create mode
+  - Implement handleEdit that opens SaveCustomerModal in edit mode with selected customer data
+  - Implement handleDelete that opens DeleteConfirmModal
+  - Implement handleDeleteConfirm that calls delete API and refreshes customer list
+  - Refresh customer list after successful create, update, or delete operations
+  - _Requirements: 1.1, 2.1, 2.2, 2.3, 2.4, 3.1, 4.1, 5.1, 5.2, 5.3, 6.5_
+
+- [x] 10. Set up routing and application entry point
+  - Configure React Router with routes (/ redirects to /customers, /customers renders CustomerListPage)
+  - Wrap application with Layout component
+  - Create main App component that sets up routing
+  - Configure Vite to proxy API requests to backend during development
+  - _Requirements: 2.1_
+
+- [x] 11. Create database connection and server startup
+  - Implement database connection initialization with Prisma
+  - Create Express server startup script that loads environment variables
+  - Add graceful shutdown handling for database connections
+  - Add startup logging for server port and environment
+  - _Requirements: 8.4, 8.5_
+
+- [x] 12. Write end-to-end tests with Playwright
+  - Set up Playwright test environment with test database
+  - Write test for creating a new customer with valid data
+  - Write test for creating customer with duplicate email shows error
+  - Write test for viewing customer list displays all customers
+  - Write test for editing existing customer updates data
+  - Write test for deleting customer with confirmation removes record
+  - Write test for form validation on empty required fields
+  - Write test for canceling create/edit operations
+  - _Requirements: 9.4, 9.5_
+
+- [x] 13. Create project documentation
+  - Write README.md with project overview and architecture description
+  - Document prerequisites (Node.js version, PostgreSQL)
+  - Add setup instructions (clone, install dependencies, configure .env)
+  - Add database setup instructions (create database, run migrations)
+  - Add instructions to start backend server
+  - Add instructions to start frontend development server
+  - Document API endpoints with request/response examples
+  - Add troubleshooting section for common issues
+  - _Requirements: 8.5_

@@ -1,0 +1,27 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model CustomerAccount {
+  id          String   @id @default(uuid())
+  firstName   String   @map("first_name")
+  lastName    String   @map("last_name")
+  email       String   @unique
+  phoneNumber String?  @map("phone_number")
+  address     String?
+  city        String?
+  state       String?
+  country     String?
+  dateCreated DateTime @default(now()) @map("date_created")
+
+  @@index([email])
+  @@map("customer_accounts")
+}
