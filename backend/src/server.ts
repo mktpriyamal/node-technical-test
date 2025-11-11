@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import cors from 'cors';
+import path from 'path';
 import { CustomerRepository } from './repositories/customerRepository';
 import { CustomerService } from './services/customerService';
 import { CustomerController } from './api/controllers/customerController';
@@ -44,6 +45,20 @@ customerRouter.put('/:id', customerController.updateCustomer);
 customerRouter.delete('/:id', customerController.deleteCustomer);
 
 app.use('/api/customers', customerRouter);
+
+// Serve static files in production
+if (config.server.nodeEnv === 'production') {
+  const frontendPath = path.join(__dirname, '../../frontend/dist');
+  console.log(`Serving static files from: ${frontendPath}`);
+  
+  // Serve static assets
+  app.use(express.static(frontendPath));
+  
+  // Handle client-side routing - serve index.html for all non-API routes
+  app.get('*', (_req, res) => {
+    res.sendFile(path.join(frontendPath, 'index.html'));
+  });
+}
 
 // Global error handler (must be last)
 app.use(errorHandler);

@@ -54,10 +54,38 @@ The system follows clean architecture with strict separation between presentatio
 - **HTTP Client:** Axios
 - **Validation:** Zod (shared schemas with backend)
 
-## Prerequisites
+## Getting Started
 
-Before you begin, ensure you have the following installed:
+You can run this application in two ways:
 
+### Option 1: Docker Deployment (Recommended)
+
+**Prerequisites:**
+- Docker Engine 20.10+
+- Docker Compose 2.0+
+
+**Quick Start:**
+```bash
+# Clone the repository
+git clone <repository-url>
+cd crm-customer-management
+
+# Deploy with Docker (production-ready)
+./scripts/deploy.sh
+
+# Or start development environment
+./scripts/dev.sh
+```
+
+**Access the application:**
+- Production: http://localhost:3000
+- Development: http://localhost:5173 (frontend), http://localhost:3000 (backend)
+
+For detailed Docker deployment instructions, see [DEPLOYMENT.md](DEPLOYMENT.md).
+
+### Option 2: Local Development Setup
+
+**Prerequisites:**
 - **Node.js:** Version 18.0.0 or higher
 - **npm:** Version 9.0.0 or higher (comes with Node.js)
 - **PostgreSQL:** Version 14.0 or higher
@@ -69,8 +97,6 @@ node --version    # Should be v18.0.0 or higher
 npm --version     # Should be 9.0.0 or higher
 psql --version    # Should be 14.0 or higher
 ```
-
-## Getting Started
 
 ### 1. Clone the Repository
 
