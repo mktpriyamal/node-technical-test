@@ -1,0 +1,221 @@
+name: Cleanup
+
+on:
+  schedule:
+    # Run every Sunday at 2 AM UTC
+    - cron: '0 2 * * 0'
+  workflow_dispatch:
+
+jobs:
+  # Cleanup Old Artifacts
+  cleanup-artifacts:
+    name: Cleanup Old Artifacts
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Delete old artifacts
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            
+            // Get all artifacts
+            const artifacts = await github.rest.actions.listArtifactsForRepo({
+              owner,
+              repo,
+              per_page: 100
+            });
+            
+            // Delete artifacts older than 30 days
+            const thirtyDaysAgo = new Date();
+            thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+            
+            for (const artifact of artifacts.data.artifacts) {
+              const createdAt = new Date(artifact.created_at);
+              if (createdAt < thirtyDaysAgo) {
+                console.log(`Deleting artifact: ${artifact.name} (${artifact.created_at})`);
+                await github.rest.actions.deleteArtifact({
+                  owner,
+                  repo,
+                  artifact_id: artifact.id
+                });
+              }
+            }
+
+  # Cleanup Old Docker Images
+  cleanup-docker-images:
+    name: Cleanup Old Docker Images
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Delete old Docker images
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            
+            try {
+              // Get all package versions
+              const packages = await github.rest.packages.getAllPackageVersionsForPackageOwnedByOrg({
+                package_type: 'container',
+                package_name: repo,
+                org: owner,
+                per_page: 100
+              });
+              
+              // Keep the latest 10 versions and delete the rest
+              const versionsToDelete = packages.data.slice(10);
+              
+              for (const version of versionsToDelete) {
+                // Don't delete tagged versions (releases)
+                if (!version.metadata.container.tags.some(tag => tag.startsWith('v'))) {
+                  console.log(`Deleting package version: ${version.id}`);
+                  await github.rest.packages.deletePackageVersionForOrg({
+                    package_type: 'container',
+                    package_name: repo,
+                    org: owner,
+                    package_version_id: version.id
+                  });
+                }
+              }
+            } catch (error) {
+              console.log('Error cleaning up Docker images:', error.message);
+              // Don't fail the workflow if cleanup fails
+            }
+
+  # Cleanup Old Workflow Runs
+  cleanup-workflow-runs:
+    name: Cleanup Old Workflow Runs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Delete old workflow runs
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            
+            // Get all workflows
+            const workflows = await github.rest.actions.listRepoWorkflows({
+              owner,
+              repo
+            });
+            
+            for (const workflow of workflows.data.workflows) {
+              // Get workflow runs older than 90 days
+              const ninetyDaysAgo = new Date();
+              ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
+              
+              const runs = await github.rest.actions.listWorkflowRuns({
+                owner,
+                repo,
+                workflow_id: workflow.id,
+                per_page: 100,
+                created: `<${ninetyDaysAgo.toISOString()}`
+              });
+              
+              for (const run of runs.data.workflow_runs) {
+                // Keep successful runs from main branch
+                if (run.head_branch !== 'main' || run.conclusion !== 'success') {
+                  console.log(`Deleting workflow run: ${run.id} (${run.created_at})`);
+                  try {
+                    await github.rest.actions.deleteWorkflowRun({
+                      owner,
+                      repo,
+                      run_id: run.id
+                    });
+                  } catch (error) {
+                    console.log(`Failed to delete run ${run.id}:`, error.message);
+                  }
+                }
+              }
+            }
+
+  # Cleanup Old Branches
+  cleanup-branches:
+    name: Cleanup Old Branches
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Delete merged branches
+        run: |
+          # Delete local branches that have been merged to main
+          git branch --merged main | grep -v "main\|develop" | xargs -n 1 git branch -d || true
+          
+          # Get list of remote branches
+          git fetch --prune
+          
+          # Delete remote branches that are older than 30 days and merged
+          for branch in $(git for-each-ref --format='%(refname:short) %(committerdate)' refs/remotes/origin | grep -v 'origin/main\|origin/develop'); do
+            branch_name=$(echo $branch | awk '{print $1}' | sed 's/origin\///')
+            commit_date=$(echo $branch | awk '{print $2}')
+            
+            # Check if branch is older than 30 days
+            if [[ $(date -d "$commit_date" +%s) -lt $(date -d "30 days ago" +%s) ]]; then
+              # Check if branch is merged
+              if git merge-base --is-ancestor origin/$branch_name origin/main; then
+                echo "Deleting old merged branch: $branch_name"
+                git push origin --delete $branch_name || true
+              fi
+            fi
+          done
+
+  # Generate Cleanup Report
+  cleanup-report:
+    name: Generate Cleanup Report
+    runs-on: ubuntu-latest
+    needs: [cleanup-artifacts, cleanup-docker-images, cleanup-workflow-runs, cleanup-branches]
+    if: always()
+
+    steps:
+      - name: Generate report
+        run: |
+          echo "# Cleanup Report - $(date)" > cleanup-report.md
+          echo "" >> cleanup-report.md
+          echo "## Summary" >> cleanup-report.md
+          echo "- Artifacts cleanup: ${{ needs.cleanup-artifacts.result }}" >> cleanup-report.md
+          echo "- Docker images cleanup: ${{ needs.cleanup-docker-images.result }}" >> cleanup-report.md
+          echo "- Workflow runs cleanup: ${{ needs.cleanup-workflow-runs.result }}" >> cleanup-report.md
+          echo "- Branches cleanup: ${{ needs.cleanup-branches.result }}" >> cleanup-report.md
+          echo "" >> cleanup-report.md
+          echo "## Actions Taken" >> cleanup-report.md
+          echo "- Deleted artifacts older than 30 days" >> cleanup-report.md
+          echo "- Removed untagged Docker images (kept latest 10)" >> cleanup-report.md
+          echo "- Cleaned up workflow runs older than 90 days" >> cleanup-report.md
+          echo "- Deleted merged branches older than 30 days" >> cleanup-report.md
+
+      - name: Upload cleanup report
+        uses: actions/upload-artifact@v4
+        with:
+          name: cleanup-report
+          path: cleanup-report.md
+          retention-days: 30
+
+      - name: Notify cleanup completion
+        uses: 8398a7/action-slack@v3
+        with:
+          status: custom
+          custom_payload: |
+            {
+              channel: '#maintenance',
+              text: '🧹 Repository cleanup completed',
+              attachments: [{
+                color: 'good',
+                fields: [{
+                  title: 'Cleanup Results',
+                  value: `Artifacts: ${{ needs.cleanup-artifacts.result }}\nDocker Images: ${{ needs.cleanup-docker-images.result }}\nWorkflow Runs: ${{ needs.cleanup-workflow-runs.result }}\nBranches: ${{ needs.cleanup-branches.result }}`,
+                  short: false
+                }]
+              }]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        if: always()

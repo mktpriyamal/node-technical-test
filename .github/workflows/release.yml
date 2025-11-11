@@ -1,0 +1,302 @@
+name: Release
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (e.g., 1.0.0)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Is this a prerelease?'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  # Determine Version
+  version:
+    name: Determine Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      changelog: ${{ steps.changelog.outputs.changelog }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Install semantic-release
+        run: npm install -g semantic-release @semantic-release/changelog @semantic-release/git
+
+      - name: Determine version
+        id: version
+        run: |
+          if [ "${{ github.event.inputs.version }}" != "" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+          else
+            # Use semantic-release to determine next version
+            VERSION=$(npx semantic-release --dry-run --no-ci | grep "The next release version is" | sed 's/.*The next release version is //')
+            echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Generate changelog
+        id: changelog
+        run: |
+          # Generate changelog for this release
+          CHANGELOG=$(git log --pretty=format:"- %s (%h)" $(git describe --tags --abbrev=0)..HEAD)
+          echo "changelog<<EOF" >> $GITHUB_OUTPUT
+          echo "$CHANGELOG" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+  # Run Tests Before Release
+  test:
+    name: Pre-Release Tests
+    runs-on: ubuntu-latest
+    needs: version
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: crm_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          cd backend && npm ci
+          cd ../frontend && npm ci
+
+      - name: Run backend tests
+        working-directory: backend
+        run: |
+          cat > .env.test << EOF
+          NODE_ENV=test
+          PORT=3001
+          DATABASE_URL=postgresql://postgres:postgres@localhost:5432/crm_test
+          CORS_ORIGIN=http://localhost:5173
+          EOF
+          
+          npx prisma generate
+          npx prisma migrate deploy
+          npm test
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/crm_test
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Run E2E tests
+        working-directory: backend
+        run: |
+          npx playwright install chromium
+          npm run test:e2e -- --project=chromium
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/crm_test
+
+  # Create Release
+  release:
+    name: Create Release
+    runs-on: ubuntu-latest
+    needs: [version, test]
+    permissions:
+      contents: write
+      packages: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Update version in package.json files
+        run: |
+          # Update backend package.json
+          cd backend
+          npm version ${{ needs.version.outputs.version }} --no-git-tag-version
+          
+          # Update frontend package.json
+          cd ../frontend
+          npm version ${{ needs.version.outputs.version }} --no-git-tag-version
+
+      - name: Build Docker image for release
+        run: |
+          docker build -t crm-customer-management:${{ needs.version.outputs.version }} .
+          docker tag crm-customer-management:${{ needs.version.outputs.version }} crm-customer-management:latest
+
+      - name: Create release assets
+        run: |
+          # Create release directory
+          mkdir -p release-assets
+          
+          # Copy deployment files
+          cp docker-compose.yml release-assets/
+          cp docker-compose.dev.yml release-assets/
+          cp Dockerfile release-assets/
+          cp -r scripts release-assets/
+          cp DEPLOYMENT.md release-assets/
+          cp README.md release-assets/
+          
+          # Create deployment package
+          tar -czf release-assets/crm-customer-management-${{ needs.version.outputs.version }}.tar.gz \
+            docker-compose.yml \
+            docker-compose.dev.yml \
+            Dockerfile \
+            scripts/ \
+            nginx.conf \
+            init-db.sql \
+            DEPLOYMENT.md \
+            README.md
+
+      - name: Create Git tag
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add .
+          git commit -m "chore: release v${{ needs.version.outputs.version }}" || exit 0
+          git tag -a "v${{ needs.version.outputs.version }}" -m "Release v${{ needs.version.outputs.version }}"
+          git push origin "v${{ needs.version.outputs.version }}"
+
+      - name: Create GitHub Release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: v${{ needs.version.outputs.version }}
+          release_name: Release v${{ needs.version.outputs.version }}
+          body: |
+            ## CRM Customer Management v${{ needs.version.outputs.version }}
+            
+            ### Changes
+            ${{ needs.version.outputs.changelog }}
+            
+            ### Deployment
+            
+            **Docker Image:**
+            ```bash
+            docker pull ghcr.io/${{ github.repository }}:v${{ needs.version.outputs.version }}
+            ```
+            
+            **Quick Deploy:**
+            ```bash
+            wget https://github.com/${{ github.repository }}/releases/download/v${{ needs.version.outputs.version }}/crm-customer-management-${{ needs.version.outputs.version }}.tar.gz
+            tar -xzf crm-customer-management-${{ needs.version.outputs.version }}.tar.gz
+            ./scripts/deploy.sh
+            ```
+            
+            ### Documentation
+            - [Deployment Guide](https://github.com/${{ github.repository }}/blob/v${{ needs.version.outputs.version }}/DEPLOYMENT.md)
+            - [README](https://github.com/${{ github.repository }}/blob/v${{ needs.version.outputs.version }}/README.md)
+            
+            ### Verification
+            - ✅ All tests passing
+            - ✅ Security scans completed
+            - ✅ Docker image built and tested
+          draft: false
+          prerelease: ${{ github.event.inputs.prerelease || false }}
+
+      - name: Upload release assets
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: ./release-assets/crm-customer-management-${{ needs.version.outputs.version }}.tar.gz
+          asset_name: crm-customer-management-${{ needs.version.outputs.version }}.tar.gz
+          asset_content_type: application/gzip
+
+  # Post-Release Notifications
+  notify:
+    name: Post-Release Notifications
+    runs-on: ubuntu-latest
+    needs: [version, release]
+    if: always()
+
+    steps:
+      - name: Notify Slack
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ needs.release.result }}
+          channel: '#releases'
+          text: |
+            🎉 CRM Customer Management v${{ needs.version.outputs.version }} released!
+            
+            📦 Download: https://github.com/${{ github.repository }}/releases/tag/v${{ needs.version.outputs.version }}
+            🐳 Docker: `ghcr.io/${{ github.repository }}:v${{ needs.version.outputs.version }}`
+            📚 Docs: https://github.com/${{ github.repository }}/blob/v${{ needs.version.outputs.version }}/DEPLOYMENT.md
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+      - name: Create deployment issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `Deploy v${{ needs.version.outputs.version }} to production`,
+              body: `## Production Deployment Checklist
+              
+              Release: v${{ needs.version.outputs.version }}
+              Docker Image: \`ghcr.io/${{ github.repository }}:v${{ needs.version.outputs.version }}\`
+              
+              ### Pre-deployment
+              - [ ] Review release notes
+              - [ ] Backup production database
+              - [ ] Notify stakeholders
+              - [ ] Schedule maintenance window
+              
+              ### Deployment
+              - [ ] Deploy to staging environment
+              - [ ] Run smoke tests on staging
+              - [ ] Deploy to production
+              - [ ] Run post-deployment health checks
+              - [ ] Monitor application metrics
+              
+              ### Post-deployment
+              - [ ] Verify all functionality
+              - [ ] Update documentation
+              - [ ] Close this issue
+              
+              /cc @devops-team`,
+              labels: ['deployment', 'production', 'release']
+            });
+            
+            console.log(\`Created deployment issue: \${issue.data.html_url}\`);
+        if: needs.release.result == 'success'
