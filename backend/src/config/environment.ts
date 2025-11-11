@@ -14,6 +14,13 @@ interface EnvironmentConfig {
   cors: {
     origin: string;
   };
+  documentation: {
+    enabled: boolean;
+    path: string;
+    title: string;
+    version: string;
+    description: string;
+  };
 }
 
 function validateEnvironmentVariables(): void {
@@ -52,6 +59,13 @@ function loadConfiguration(): EnvironmentConfig {
     },
     cors: {
       origin: process.env.CORS_ORIGIN!,
+    },
+    documentation: {
+      enabled: process.env.ENABLE_API_DOCS === 'true',
+      path: process.env.API_DOCS_PATH || '/api-docs',
+      title: process.env.API_TITLE || 'CRM Customer Management API',
+      version: process.env.API_VERSION || '1.0.0',
+      description: process.env.API_DESCRIPTION || 'RESTful API for customer account management',
     },
   };
 }

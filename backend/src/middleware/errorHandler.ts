@@ -1,12 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
-import { ValidationError, NotFoundError, ConflictError, DatabaseError } from '../types/errors';
+import { ValidationError, ValidationErrorDetail, NotFoundError, ConflictError, DatabaseError } from '../types/errors';
 
 export interface ErrorResponse {
   success: false;
   error: {
     message: string;
     code: string;
-    details?: unknown;
+    details?: ValidationErrorDetail[] | string[] | string | object;
   };
 }
 
@@ -20,13 +20,20 @@ export function errorHandler(
 
   // Validation Error - 400
   if (err instanceof ValidationError) {
-    res.status(400).json({
+    const errorResponse: ErrorResponse = {
       success: false,
       error: {
         message: err.message,
         code: 'VALIDATION_ERROR',
       },
-    } as ErrorResponse);
+    };
+
+    // Add detailed field-level validation information if available
+    if (err.details && err.details.length > 0) {
+      errorResponse.error.details = err.details;
+    }
+
+    res.status(400).json(errorResponse);
     return;
   }
 
@@ -49,6 +56,7 @@ export function errorHandler(
       error: {
         message: err.message,
         code: 'CONFLICT',
+        details: 'This operation conflicts with existing data. Please check for duplicate values.',
       },
     } as ErrorResponse);
     return;
@@ -61,6 +69,7 @@ export function errorHandler(
       error: {
         message: err.message,
         code: 'DATABASE_ERROR',
+        details: 'A database operation failed. Please try again later.',
       },
     } as ErrorResponse);
     return;
@@ -72,6 +81,7 @@ export function errorHandler(
     error: {
       message: 'Internal server error',
       code: 'INTERNAL_ERROR',
+      details: 'An unexpected error occurred. Please try again later.',
     },
   } as ErrorResponse);
 }

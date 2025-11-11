@@ -5,6 +5,7 @@ import { CustomerRepository } from './repositories/customerRepository';
 import { CustomerService } from './services/customerService';
 import { CustomerController } from './api/controllers/customerController';
 import { errorHandler } from './middleware/errorHandler';
+import { documentationMiddleware } from './middleware/documentation';
 import { config } from './config/environment';
 import { initializeDatabaseConnection, closeDatabaseConnection } from './config/database';
 
@@ -31,9 +32,17 @@ const customerController = new CustomerController(customerService);
 app.use(cors({ origin: config.cors.origin }));
 app.use(express.json());
 
+// Setup API documentation (before routes)
+documentationMiddleware.setupSwaggerDocs(app);
+
 // Health check endpoint
 app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', message: 'CRM Backend API is running' });
+  const documentationStatus = documentationMiddleware.getDocumentationStatus();
+  res.json({ 
+    status: 'ok', 
+    message: 'CRM Backend API is running',
+    documentation: documentationStatus
+  });
 });
 
 // Customer routes

@@ -1,17 +1,29 @@
 import { CustomerRepository } from '../repositories/customerRepository';
 import { CustomerAccount } from '../types/customer';
-import { ValidationError, NotFoundError, ConflictError } from '../types/errors';
+import { ValidationError, ValidationErrorDetail, NotFoundError, ConflictError } from '../types/errors';
 import { createCustomerSchema, updateCustomerSchema, CreateCustomerDto, UpdateCustomerDto } from './validation';
 
 export class CustomerService {
   constructor(private repository: CustomerRepository) {}
 
+  private validateUuid(id: string): void {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(id)) {
+      const detail: ValidationErrorDetail = {
+        field: 'id',
+        message: 'Invalid UUID format',
+        code: 'invalid_string',
+        value: id
+      };
+      throw new ValidationError('Invalid customer ID format', [detail]);
+    }
+  }
+
   async createCustomer(data: CreateCustomerDto): Promise<CustomerAccount> {
     // Validate input
     const validationResult = createCustomerSchema.safeParse(data);
     if (!validationResult.success) {
-      const errors = validationResult.error.issues.map(e => e.message).join(', ');
-      throw new ValidationError(errors);
+      throw ValidationError.fromZodError(validationResult.error);
     }
 
     const validated = validationResult.data;
@@ -31,6 +43,8 @@ export class CustomerService {
   }
 
   async getCustomerById(id: string): Promise<CustomerAccount> {
+    this.validateUuid(id);
+    
     const customer = await this.repository.findById(id);
     if (!customer) {
       throw new NotFoundError(`Customer with id ${id} not found`);
@@ -39,11 +53,12 @@ export class CustomerService {
   }
 
   async updateCustomer(id: string, data: UpdateCustomerDto): Promise<CustomerAccount> {
+    this.validateUuid(id);
+    
     // Validate input
     const validationResult = updateCustomerSchema.safeParse(data);
     if (!validationResult.success) {
-      const errors = validationResult.error.issues.map(e => e.message).join(', ');
-      throw new ValidationError(errors);
+      throw ValidationError.fromZodError(validationResult.error);
     }
 
     const validated = validationResult.data;
@@ -67,6 +82,8 @@ export class CustomerService {
   }
 
   async deleteCustomer(id: string): Promise<void> {
+    this.validateUuid(id);
+    
     // Check if customer exists
     const existingCustomer = await this.repository.findById(id);
     if (!existingCustomer) {
