@@ -1,7 +1,7 @@
 # Multi-stage Dockerfile for CRM Customer Management System
 
 # Stage 1: Build Frontend
-FROM node:18-alpine AS frontend-builder
+FROM node:25-alpine AS frontend-builder
 
 WORKDIR /app/frontend
 
@@ -18,7 +18,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # Stage 2: Build Backend
-FROM node:18-alpine AS backend-builder
+FROM node:25-alpine AS backend-builder
 
 WORKDIR /app/backend
 
@@ -38,7 +38,7 @@ RUN npx prisma generate
 RUN npm run build
 
 # Stage 3: Production Runtime
-FROM node:18-alpine AS production
+FROM node:25-alpine AS production
 
 # Install dumb-init for proper signal handling
 RUN apk add --no-cache dumb-init
